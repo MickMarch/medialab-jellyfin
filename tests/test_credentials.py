@@ -46,20 +46,20 @@ class TestTracker:
 class TestClassification:
     def test_unauthorized_marks_invalid_and_raises(self) -> None:
         with pytest.raises(AppException):
-            jellyfin._raise_if_unavailable(_Response(HTTP_UNAUTHORIZED))
+            jellyfin.raise_if_unavailable(_Response(HTTP_UNAUTHORIZED))
         state = credentials.snapshot()[CREDENTIAL_JELLYFIN_API_KEY]
         assert state.status is CredentialStatus.INVALID
         assert str(HTTP_UNAUTHORIZED) in state.detail
 
     def test_other_errors_do_not_touch_the_credential(self) -> None:
         with pytest.raises(AppException):
-            jellyfin._raise_if_unavailable(_Response(HTTP_SERVER_ERROR))
+            jellyfin.raise_if_unavailable(_Response(HTTP_SERVER_ERROR))
         assert (
             credentials.snapshot()[CREDENTIAL_JELLYFIN_API_KEY].status is CredentialStatus.UNKNOWN
         )
 
     def test_success_marks_ok(self) -> None:
-        jellyfin._raise_if_unavailable(_Response(HTTP_OK))
+        jellyfin.raise_if_unavailable(_Response(HTTP_OK))
         assert credentials.snapshot()[CREDENTIAL_JELLYFIN_API_KEY].status is CredentialStatus.OK
 
 

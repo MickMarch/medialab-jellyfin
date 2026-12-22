@@ -1,11 +1,20 @@
 """Library router: scan trigger, path management, item search, TMDB id and episode listing."""
 
-from fastapi import APIRouter, Query, Request
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Path, Query, Request, Response
 from fastapi import status as fastapi_status
-from medialab_contracts import LibraryEpisodesResponse, LibraryTmdbIdsResponse, MediaType
+from medialab_contracts import (
+    LIBRARY_ITEM_ID_PATTERN,
+    LibraryEpisodesResponse,
+    LibraryFilesResponse,
+    LibraryTitlesResponse,
+    LibraryTmdbIdsResponse,
+    MediaType,
+)
 
 from medialab_jellyfin.core.constants import TAG_LIBRARY
-from medialab_jellyfin.core.limiter import RATE_LIMIT_DEFAULT, limiter
+from medialab_jellyfin.core.limiter import RATE_LIMIT_DEFAULT, RATE_LIMIT_POSTER, limiter
 from medialab_jellyfin.schemas.errors import ErrorResponse
 from medialab_jellyfin.schemas.library import (
     AddPathRequest,
@@ -13,9 +22,11 @@ from medialab_jellyfin.schemas.library import (
     LibraryItem,
     ScanRequest,
 )
-from medialab_jellyfin.services import jellyfin
+from medialab_jellyfin.services import jellyfin, titles
 
 router = APIRouter(tags=[TAG_LIBRARY])
+
+ItemId = Annotated[str, Path(pattern=LIBRARY_ITEM_ID_PATTERN)]
 
 _ERROR_RESPONSES = {
     403: {"model": ErrorResponse},
@@ -111,3 +122,46 @@ def get_library_tmdb_ids(request: Request, media_type: MediaType) -> LibraryTmdb
 def get_library_episodes(request: Request, tmdb_id: int) -> LibraryEpisodesResponse:
     episodes = jellyfin.list_library_episodes(tmdb_id)
     return LibraryEpisodesResponse(tmdb_id=tmdb_id, episodes=episodes)
+
+
+_TITLE_RESPONSES: dict[int | str, dict[str, Any]] = {
+    **_ERROR_RESPONSES,
+    404: {"model": ErrorResponse, "description": "Jellyfin has no such title or poster."},
+}
+
+
+@router.get(
+    "/library/titles",
+    response_model=LibraryTitlesResponse,
+    status_code=fastapi_status.HTTP_200_OK,
+    summary="List every movie and show with its path, size, resolution and date added.",
+    responses={**_ERROR_RESPONSES},
+)
+@limiter.limit(RATE_LIMIT_DEFAULT)
+def get_library_titles(request: Request) -> LibraryTitlesResponse:
+    return LibraryTitlesResponse(titles=titles.list_titles())
+
+
+@router.get(
+    "/library/titles/{item_id}/files",
+    response_model=LibraryFilesResponse,
+    status_code=fastapi_status.HTTP_200_OK,
+    summary="List the video files behind a title, with season and episode for a show.",
+    responses=_TITLE_RESPONSES,
+)
+@limiter.limit(RATE_LIMIT_DEFAULT)
+def get_library_title_files(request: Request, item_id: ItemId) -> LibraryFilesResponse:
+    return titles.title_files(item_id)
+
+
+@router.get(
+    "/library/titles/{item_id}/poster",
+    response_class=Response,
+    status_code=fastapi_status.HTTP_200_OK,
+    summary="The title's poster image, scaled for a list.",
+    responses=_TITLE_RESPONSES,
+)
+@limiter.limit(RATE_LIMIT_POSTER)
+def get_library_title_poster(request: Request, item_id: ItemId) -> Response:
+    content, media_type = titles.poster(item_id)
+    return Response(content=content, media_type=media_type)

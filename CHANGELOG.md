@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-22
+
 ### Added
 
 - `GET /library/titles` lists every movie and show with its path, size, resolution and date added; `/library/titles/{item_id}/files` and `/poster` give the files behind one and its image (MickMarch/medialab#187).

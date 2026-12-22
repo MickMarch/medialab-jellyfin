@@ -56,11 +56,18 @@ class JellyfinVirtualFolder(BaseModel):
     item_id: str | None = Field(alias="ItemId", default=None)
 
 
+class JellyfinMediaStream(BaseModel):
+    """A track of a file; only video has a width."""
+
+    width: int | None = Field(alias="Width", default=None)
+
+
 class JellyfinMediaSource(BaseModel):
     """One version of an item: a movie can have several files."""
 
     path: str | None = Field(alias="Path", default=None)
     size: int | None = Field(alias="Size", default=None)
+    media_streams: list[JellyfinMediaStream] | None = Field(alias="MediaStreams", default=None)
 
 
 class JellyfinItem(BaseModel):

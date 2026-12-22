@@ -13,7 +13,7 @@ from medialab_contracts import (
 )
 
 from medialab_jellyfin.core.errors import AppException, ErrorCode
-from medialab_jellyfin.schemas.library import JellyfinItem
+from medialab_jellyfin.schemas.library import JellyfinItem, JellyfinMediaSource
 from medialab_jellyfin.services import jellyfin
 
 POSTER_WIDTH = 185
@@ -57,7 +57,7 @@ def _title(
         year=item.production_year,
         tmdb_id=jellyfin.parse_tmdb_id(item.provider_ids),
         path=item.path or "",
-        paths=[path for path, _ in _sources(item)],
+        paths=[file.path for file in _files(item)],
         size_bytes=size_bytes,
         resolution=resolution,
         added_at=added_at or item.date_created,
@@ -110,24 +110,36 @@ def title_files(item_id: str) -> LibraryFilesResponse:
         items = _items("Episode", _FILE_FIELDS, parent_id=item_id)
     else:
         items = [i for i in _items("Movie", _FILE_FIELDS) if i.id == item_id]
-    files = [
-        LibraryFile(
-            path=path,
-            size_bytes=size,
-            season=item.parent_index_number,
-            episode=item.index_number,
-            episode_end=item.index_number_end,
+    return LibraryFilesResponse(
+        title=title, files=[file for item in items for file in _files(item)]
+    )
+
+
+def _files(item: JellyfinItem) -> list[LibraryFile]:
+    """One per version of the item; its own path when Jellyfin lists no source."""
+    file = LibraryFile(
+        path=item.path or "",
+        resolution=_resolution(item.width),
+        season=item.parent_index_number,
+        episode=item.index_number,
+        episode_end=item.index_number_end,
+    )
+    versions = [
+        file.model_copy(
+            update={
+                "path": source.path,
+                "size_bytes": source.size or 0,
+                "resolution": _resolution(_width(source)) or file.resolution,
+            }
         )
-        for item in items
-        for path, size in _sources(item)
+        for source in item.media_sources or []
+        if source.path
     ]
-    return LibraryFilesResponse(title=title, files=files)
+    return versions or [file]
 
 
-def _sources(item: JellyfinItem) -> list[tuple[str, int]]:
-    """Every version of the item; its own path when Jellyfin lists no source."""
-    sources = [(s.path, s.size or 0) for s in item.media_sources or [] if s.path]
-    return sources or [(item.path or "", 0)]
+def _width(source: JellyfinMediaSource) -> int:
+    return max((stream.width or 0 for stream in source.media_streams or []), default=0)
 
 
 def poster(item_id: str) -> tuple[bytes, str]:

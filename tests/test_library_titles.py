@@ -93,9 +93,16 @@ def test_files_of_a_show_carry_season_and_episode(library):
 
 def test_every_version_of_a_movie_is_a_file(library):
     library["Movie"] = [
-        {**MOVIE, "MediaSources": [{"Path": "a.mkv", "Size": 1}, {"Path": "b.mkv", "Size": 2}]}
+        {
+            **MOVIE,
+            "MediaSources": [
+                {"Path": "a.mkv", "Size": 1},
+                {"Path": "b.mkv", "Size": 2, "MediaStreams": [{}, {"Width": 1920}]},
+            ],
+        }
     ]
-    assert [f.path for f in titles.title_files(MOVIE_ID).files] == ["a.mkv", "b.mkv"]
+    files = titles.title_files(MOVIE_ID).files
+    assert [(f.path, f.resolution) for f in files] == [("a.mkv", "4K"), ("b.mkv", "1080p")]
     assert titles.list_titles()[0].paths == ["a.mkv", "b.mkv"]
     assert titles.list_titles()[1].paths == [SHOW["Path"]]
 

@@ -57,6 +57,7 @@ def _title(
         year=item.production_year,
         tmdb_id=jellyfin.parse_tmdb_id(item.provider_ids),
         path=item.path or "",
+        paths=[path for path, _ in _sources(item)],
         size_bytes=size_bytes,
         resolution=resolution,
         added_at=added_at or item.date_created,

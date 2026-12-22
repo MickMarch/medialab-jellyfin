@@ -96,6 +96,8 @@ def test_every_version_of_a_movie_is_a_file(library):
         {**MOVIE, "MediaSources": [{"Path": "a.mkv", "Size": 1}, {"Path": "b.mkv", "Size": 2}]}
     ]
     assert [f.path for f in titles.title_files(MOVIE_ID).files] == ["a.mkv", "b.mkv"]
+    assert titles.list_titles()[0].paths == ["a.mkv", "b.mkv"]
+    assert titles.list_titles()[1].paths == [SHOW["Path"]]
 
 
 def test_an_unknown_title_is_not_found(library):

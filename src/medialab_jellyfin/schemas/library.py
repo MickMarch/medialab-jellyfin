@@ -1,5 +1,6 @@
 """Request and response schemas for library endpoints."""
 
+from datetime import datetime
 from enum import Enum
 
 from medialab_contracts import MediaType
@@ -55,6 +56,13 @@ class JellyfinVirtualFolder(BaseModel):
     item_id: str | None = Field(alias="ItemId", default=None)
 
 
+class JellyfinMediaSource(BaseModel):
+    """One version of an item: a movie can have several files."""
+
+    path: str | None = Field(alias="Path", default=None)
+    size: int | None = Field(alias="Size", default=None)
+
+
 class JellyfinItem(BaseModel):
     """Jellyfin BaseItemDto shape - subset of fields returned by GET /Items."""
 
@@ -66,6 +74,14 @@ class JellyfinItem(BaseModel):
     provider_ids: dict[str, str | None] | None = Field(alias="ProviderIds", default=None)
     parent_index_number: int | None = Field(alias="ParentIndexNumber", default=None)
     index_number: int | None = Field(alias="IndexNumber", default=None)
+    index_number_end: int | None = Field(alias="IndexNumberEnd", default=None)
+    series_id: str | None = Field(alias="SeriesId", default=None)
+    path: str | None = Field(alias="Path", default=None)
+    production_year: int | None = Field(alias="ProductionYear", default=None)
+    date_created: datetime | None = Field(alias="DateCreated", default=None)
+    width: int | None = Field(alias="Width", default=None)
+    image_tags: dict[str, str] | None = Field(alias="ImageTags", default=None)
+    media_sources: list[JellyfinMediaSource] | None = Field(alias="MediaSources", default=None)
 
 
 class JellyfinItemsResult(BaseModel):

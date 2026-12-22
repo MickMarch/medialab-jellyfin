@@ -1,0 +1,147 @@
+"""Every movie and show in the library, the files behind one, and its poster."""
+
+from collections import Counter, defaultdict
+from datetime import datetime
+
+import requests
+from fastapi import status as fastapi_status
+from medialab_contracts import (
+    LibraryFile,
+    LibraryFilesResponse,
+    LibraryTitle,
+    MediaType,
+)
+
+from medialab_jellyfin.core.errors import AppException, ErrorCode
+from medialab_jellyfin.schemas.library import JellyfinItem
+from medialab_jellyfin.services import jellyfin
+
+POSTER_WIDTH = 185
+_IMAGE_PRIMARY = "Primary"
+_TITLE_FIELDS = "ProviderIds,Path,DateCreated,MediaSources,Width"
+_FILE_FIELDS = "Path,MediaSources,Width,ParentIndexNumber,IndexNumber"
+
+# By width: a wide film is cropped in height, never in width.
+_RESOLUTION_BY_MIN_WIDTH = ((3200, "4K"), (1800, "1080p"), (1200, "720p"), (1, "SD"))
+
+
+def _resolution(width: int | None) -> str | None:
+    return next((label for least, label in _RESOLUTION_BY_MIN_WIDTH if (width or 0) >= least), None)
+
+
+def _size(item: JellyfinItem) -> int:
+    return sum(source.size or 0 for source in item.media_sources or [])
+
+
+def _items(item_type: str, fields: str, parent_id: str | None = None) -> list[JellyfinItem]:
+    params = {"IncludeItemTypes": item_type, "Recursive": "true", "Fields": fields}
+    if parent_id is not None:
+        params["ParentId"] = parent_id
+    # A virtual item is an episode Jellyfin knows of but has no file for.
+    return [i for i in jellyfin.get_items(params).items if i.path]
+
+
+def _title(
+    item: JellyfinItem,
+    media_type: MediaType,
+    *,
+    size_bytes: int,
+    resolution: str | None,
+    episode_count: int | None = None,
+    added_at: datetime | None = None,
+) -> LibraryTitle:
+    return LibraryTitle(
+        item_id=item.id,
+        media_type=media_type,
+        title=item.name,
+        year=item.production_year,
+        tmdb_id=jellyfin.parse_tmdb_id(item.provider_ids),
+        path=item.path or "",
+        size_bytes=size_bytes,
+        resolution=resolution,
+        added_at=added_at or item.date_created,
+        has_poster=_IMAGE_PRIMARY in (item.image_tags or {}),
+        episode_count=episode_count,
+    )
+
+
+def list_titles() -> list[LibraryTitle]:
+    retired = {
+        i for media_type in MediaType for i in jellyfin.retired_discover_item_ids(media_type)
+    }
+    movies = [
+        _title(i, MediaType.MOVIE, size_bytes=_size(i), resolution=_resolution(i.width))
+        for i in _items("Movie", _TITLE_FIELDS)
+        if i.id not in retired
+    ]
+    episodes: dict[str, list[JellyfinItem]] = defaultdict(list)
+    for episode in _items("Episode", _TITLE_FIELDS):
+        episodes[episode.series_id or ""].append(episode)
+    shows = [
+        _show(i, episodes[i.id]) for i in _items("Series", _TITLE_FIELDS) if i.id not in retired
+    ]
+    return movies + shows
+
+
+def _show(item: JellyfinItem, episodes: list[JellyfinItem]) -> LibraryTitle:
+    resolutions = Counter(r for e in episodes if (r := _resolution(e.width)))
+    added = [e.date_created for e in episodes if e.date_created]
+    return _title(
+        item,
+        MediaType.SHOW,
+        # Two episodes in one file are two items with the same path.
+        size_bytes=sum({e.path: _size(e) for e in episodes}.values()),
+        resolution=resolutions.most_common(1)[0][0] if resolutions else None,
+        episode_count=len(episodes),
+        added_at=max(added, default=None),
+    )
+
+
+def title_files(item_id: str) -> LibraryFilesResponse:
+    title = next((t for t in list_titles() if t.item_id == item_id), None)
+    if title is None:
+        raise AppException(
+            status_code=fastapi_status.HTTP_404_NOT_FOUND,
+            code=ErrorCode.TITLE_NOT_FOUND,
+            detail="Jellyfin has no such title.",
+        )
+    if title.media_type is MediaType.SHOW:
+        items = _items("Episode", _FILE_FIELDS, parent_id=item_id)
+    else:
+        items = [i for i in _items("Movie", _FILE_FIELDS) if i.id == item_id]
+    files = [
+        LibraryFile(
+            path=path,
+            size_bytes=size,
+            season=item.parent_index_number,
+            episode=item.index_number,
+            episode_end=item.index_number_end,
+        )
+        for item in items
+        for path, size in _sources(item)
+    ]
+    return LibraryFilesResponse(title=title, files=files)
+
+
+def _sources(item: JellyfinItem) -> list[tuple[str, int]]:
+    """Every version of the item; its own path when Jellyfin lists no source."""
+    sources = [(s.path, s.size or 0) for s in item.media_sources or [] if s.path]
+    return sources or [(item.path or "", 0)]
+
+
+def poster(item_id: str) -> tuple[bytes, str]:
+    """The image and its content type."""
+    response = requests.get(
+        f"{jellyfin.base_url()}/Items/{item_id}/Images/{_IMAGE_PRIMARY}",
+        headers=jellyfin.auth_headers(),
+        params={"maxWidth": POSTER_WIDTH},
+        timeout=jellyfin.JELLYFIN_REQUEST_TIMEOUT_SECONDS,
+    )
+    if response.status_code == fastapi_status.HTTP_404_NOT_FOUND:
+        raise AppException(
+            status_code=fastapi_status.HTTP_404_NOT_FOUND,
+            code=ErrorCode.TITLE_NOT_FOUND,
+            detail="Jellyfin has no poster for this title.",
+        )
+    jellyfin.raise_if_unavailable(response)
+    return response.content, response.headers.get("Content-Type", "")

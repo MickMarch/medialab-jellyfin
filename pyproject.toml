@@ -24,7 +24,7 @@ medialab-jellyfin-dev = "medialab_jellyfin.main:dev"
 
 
 [tool.uv.sources]
-medialab-contracts = { git = "https://github.com/MickMarch/medialab-contracts", rev = "v1.5.0" }
+medialab-contracts = { git = "https://github.com/MickMarch/medialab-contracts", rev = "d3293b8d5fa7f028efe92e41efdf2a14e563c740" }
 
 [tool.hatch.version]
 source = "vcs"

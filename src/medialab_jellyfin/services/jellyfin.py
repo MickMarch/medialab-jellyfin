@@ -58,15 +58,15 @@ _COLLECTION_TYPE_MAP: dict[str, str] = {
 }
 
 
-def _base_url() -> str:
+def base_url() -> str:
     return f"http://{config.jellyfin_host}:{config.jellyfin_port}"
 
 
-def _auth_headers() -> dict[str, str]:
+def auth_headers() -> dict[str, str]:
     return {"Authorization": f"MediaBrowser Token={config.jellyfin_api_key}"}
 
 
-def _raise_if_unavailable(response: requests.Response) -> None:
+def raise_if_unavailable(response: requests.Response) -> None:
     """Every authenticated call ends here: classify the key, then fail on any error."""
     if response.status_code == HTTP_STATUS_UNAUTHORIZED:
         credentials.mark_invalid(
@@ -89,15 +89,15 @@ def probe_api_key() -> None:
         return
     try:
         response = requests.get(
-            f"{_base_url()}{_PATH_SYSTEM_INFO_AUTHENTICATED}",
-            headers=_auth_headers(),
+            f"{base_url()}{_PATH_SYSTEM_INFO_AUTHENTICATED}",
+            headers=auth_headers(),
             timeout=JELLYFIN_REQUEST_TIMEOUT_SECONDS,
         )
     except requests.RequestException as error:
         credentials.mark_unreachable(CREDENTIAL_JELLYFIN_API_KEY, str(error))
         return
     try:
-        _raise_if_unavailable(response)
+        raise_if_unavailable(response)
     except AppException:
         return
 
@@ -106,12 +106,12 @@ def is_reachable() -> bool:
     """Return True if the Jellyfin server responds to a system info request."""
     try:
         response = requests.get(
-            f"{_base_url()}{_PATH_SYSTEM_INFO}",
+            f"{base_url()}{_PATH_SYSTEM_INFO}",
             timeout=JELLYFIN_REQUEST_TIMEOUT_SECONDS,
         )
         return response.ok
     except requests.RequestException:
-        app_logger.warning("Jellyfin server unreachable at %s", _base_url())
+        app_logger.warning("Jellyfin server unreachable at %s", base_url())
         return False
 
 
@@ -122,11 +122,11 @@ def resolve_library_name(media_type: str) -> str:
     """
     collection_type = _COLLECTION_TYPE_MAP[media_type]
     response = requests.get(
-        f"{_base_url()}{_PATH_VIRTUAL_FOLDERS}",
-        headers=_auth_headers(),
+        f"{base_url()}{_PATH_VIRTUAL_FOLDERS}",
+        headers=auth_headers(),
         timeout=JELLYFIN_REQUEST_TIMEOUT_SECONDS,
     )
-    _raise_if_unavailable(response)
+    raise_if_unavailable(response)
 
     folders = [JellyfinVirtualFolder.model_validate(f) for f in response.json()]
     matches = [f for f in folders if f.collection_type == collection_type]
@@ -154,24 +154,24 @@ def resolve_library_name(media_type: str) -> str:
 def scan_library(path: str, update_type: str) -> None:
     """Notify Jellyfin that media at the given path has been created, modified, or deleted."""
     response = requests.post(
-        f"{_base_url()}{_PATH_MEDIA_UPDATED}",
-        headers=_auth_headers(),
+        f"{base_url()}{_PATH_MEDIA_UPDATED}",
+        headers=auth_headers(),
         json={"Updates": [{"Path": path, "UpdateType": update_type}]},
         timeout=JELLYFIN_REQUEST_TIMEOUT_SECONDS,
     )
-    _raise_if_unavailable(response)
+    raise_if_unavailable(response)
 
 
 def add_library_path(library_name: str, path: str, refresh_library: bool) -> None:
     """Add a local path to an existing Jellyfin library."""
     response = requests.post(
-        f"{_base_url()}{_PATH_VIRTUAL_FOLDER_PATHS}",
-        headers=_auth_headers(),
+        f"{base_url()}{_PATH_VIRTUAL_FOLDER_PATHS}",
+        headers=auth_headers(),
         json={"Name": library_name, "Path": path},
         params={"refreshLibrary": refresh_library},
         timeout=JELLYFIN_REQUEST_TIMEOUT_SECONDS,
     )
-    _raise_if_unavailable(response)
+    raise_if_unavailable(response)
 
 
 def search_items(
@@ -193,51 +193,51 @@ def search_items(
         params["limit"] = limit
 
     response = requests.get(
-        f"{_base_url()}{_PATH_ITEMS}",
-        headers=_auth_headers(),
+        f"{base_url()}{_PATH_ITEMS}",
+        headers=auth_headers(),
         params=params,
         timeout=JELLYFIN_REQUEST_TIMEOUT_SECONDS,
     )
-    _raise_if_unavailable(response)
+    raise_if_unavailable(response)
     return JellyfinItemsResult.model_validate(response.json())
 
 
-def _parse_tmdb_id(provider_ids: dict[str, str | None] | None) -> int | None:
+def parse_tmdb_id(provider_ids: dict[str, str | None] | None) -> int | None:
     raw = (provider_ids or {}).get(_PROVIDER_ID_TMDB)
     if raw is None or not raw.strip().isdigit():
         return None
     return int(raw)
 
 
-def _get_items(params: dict[str, str]) -> JellyfinItemsResult:
+def get_items(params: dict[str, str]) -> JellyfinItemsResult:
     response = requests.get(
-        f"{_base_url()}{_PATH_ITEMS}",
-        headers=_auth_headers(),
+        f"{base_url()}{_PATH_ITEMS}",
+        headers=auth_headers(),
         params=params,
         timeout=JELLYFIN_REQUEST_TIMEOUT_SECONDS,
     )
-    _raise_if_unavailable(response)
+    raise_if_unavailable(response)
     return JellyfinItemsResult.model_validate(response.json())
 
 
 def _virtual_folder_ids_by_name() -> dict[str, str]:
     response = requests.get(
-        f"{_base_url()}{_PATH_VIRTUAL_FOLDERS}",
-        headers=_auth_headers(),
+        f"{base_url()}{_PATH_VIRTUAL_FOLDERS}",
+        headers=auth_headers(),
         timeout=JELLYFIN_REQUEST_TIMEOUT_SECONDS,
     )
-    _raise_if_unavailable(response)
+    raise_if_unavailable(response)
     folders = [JellyfinVirtualFolder.model_validate(f) for f in response.json()]
     return {f.name: f.item_id for f in folders if f.item_id}
 
 
-def _retired_discover_item_ids(media_type: MediaType) -> set[str]:
+def retired_discover_item_ids(media_type: MediaType) -> set[str]:
     """Item ids in a leftover retired Discover library of a media type; empty
     once that library is gone."""
     library_id = _virtual_folder_ids_by_name().get(RETIRED_DISCOVER_LIBRARY_NAMES[media_type])
     if library_id is None:
         return set()
-    result = _get_items(
+    result = get_items(
         {
             _PARAM_PARENT_ID: library_id,
             _PARAM_INCLUDE_ITEM_TYPES: _ITEM_TYPE_BY_MEDIA_TYPE[media_type],
@@ -249,27 +249,27 @@ def _retired_discover_item_ids(media_type: MediaType) -> set[str]:
 
 def _list_items_with_provider_ids(media_type: MediaType) -> list[JellyfinItem]:
     """Library items of a media type, leftover retired Discover items excluded."""
-    result = _get_items(
+    result = get_items(
         {
             _PARAM_INCLUDE_ITEM_TYPES: _ITEM_TYPE_BY_MEDIA_TYPE[media_type],
             _PARAM_RECURSIVE: _QUERY_TRUE,
             _PARAM_FIELDS: _FIELD_PROVIDER_IDS,
         }
     )
-    retired_ids = _retired_discover_item_ids(media_type)
+    retired_ids = retired_discover_item_ids(media_type)
     return [item for item in result.items if item.id not in retired_ids]
 
 
 def list_library_tmdb_ids(media_type: MediaType) -> list[int]:
     """Return the distinct TMDB ids of every library item of the given media type."""
     items = _list_items_with_provider_ids(media_type)
-    tmdb_ids = (_parse_tmdb_id(item.provider_ids) for item in items)
+    tmdb_ids = (parse_tmdb_id(item.provider_ids) for item in items)
     return list(dict.fromkeys(tmdb_id for tmdb_id in tmdb_ids if tmdb_id is not None))
 
 
 def _find_series_id(tmdb_id: int) -> str | None:
     for item in _list_items_with_provider_ids(MediaType.SHOW):
-        if _parse_tmdb_id(item.provider_ids) == tmdb_id:
+        if parse_tmdb_id(item.provider_ids) == tmdb_id:
             return item.id
     return None
 
@@ -283,7 +283,7 @@ def list_library_episodes(tmdb_id: int) -> list[EpisodeKey]:
     if series_id is None:
         return []
 
-    result = _get_items(
+    result = get_items(
         {
             _PARAM_PARENT_ID: series_id,
             _PARAM_INCLUDE_ITEM_TYPES: _ITEM_TYPE_EPISODE,

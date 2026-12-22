@@ -12,13 +12,13 @@ TMDB_IDS_URL = "/api/v1/library/tmdb-ids"
 REQUESTS_GET = "medialab_jellyfin.services.jellyfin.requests.get"
 SERVICE_FN = "medialab_jellyfin.routers.library.jellyfin.list_library_tmdb_ids"
 
-_RETIRED_DISCOVER_ITEM_IDS = jellyfin._retired_discover_item_ids
+_RETIRED_DISCOVER_ITEM_IDS = jellyfin.retired_discover_item_ids
 
 
 @pytest.fixture(autouse=True)
 def no_retired_discover_library(mocker):
     """Library reads skip a leftover retired Discover library; these tests start without one."""
-    mocker.patch.object(jellyfin, "_retired_discover_item_ids", return_value=set())
+    mocker.patch.object(jellyfin, "retired_discover_item_ids", return_value=set())
 
 
 def _jellyfin_items(items):
@@ -151,7 +151,7 @@ class TestLibraryTmdbIdsRoute:
 
 class TestLibraryExcludesDiscover:
     def test_drops_items_that_live_in_the_discover_library(self, mocker):
-        mocker.patch.object(jellyfin, "_retired_discover_item_ids", return_value={"placeholder"})
+        mocker.patch.object(jellyfin, "retired_discover_item_ids", return_value={"placeholder"})
         items = [_item("owned", {"Tmdb": "603"}), _item("placeholder", {"Tmdb": "238"})]
         with patch(REQUESTS_GET, return_value=_jellyfin_items(items)):
             result = jellyfin.list_library_tmdb_ids(MediaType.MOVIE)

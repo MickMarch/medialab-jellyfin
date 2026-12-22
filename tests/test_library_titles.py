@@ -1,0 +1,129 @@
+"""Listing every title in the library, its files and its poster."""
+
+from unittest.mock import MagicMock
+
+import pytest
+
+from medialab_jellyfin.core.errors import AppException
+from medialab_jellyfin.services import jellyfin, titles
+
+MOVIE_ID, SHOW_ID = "a" * 32, "b" * 32
+GB = 1024**3
+
+
+def _file(path, size=GB):
+    return {"Path": path, "MediaSources": [{"Path": path, "Size": size}]}
+
+
+def _episode(number, *, width=1920, path=None, end=None, **fields):
+    return {
+        "Id": f"e{number}",
+        "Name": f"Episode {number}",
+        "SeriesId": SHOW_ID,
+        "ParentIndexNumber": 1,
+        "IndexNumber": number,
+        "IndexNumberEnd": end,
+        "Width": width,
+        "DateCreated": f"2026-01-0{number}T00:00:00.1191076Z",
+        **_file(path or f"F:\\Media\\Shows\\Show\\S01E0{number}.mkv"),
+        **fields,
+    }
+
+
+MOVIE = {
+    "Id": MOVIE_ID,
+    "Name": "Dune",
+    "ProductionYear": 2021,
+    "ProviderIds": {"Tmdb": "438631"},
+    "Width": 3840,
+    "DateCreated": "2026-02-01T00:00:00Z",
+    "ImageTags": {"Primary": "x"},
+    **_file("F:\\Media\\Movies\\Dune (2021)\\Dune.mkv"),
+}
+SHOW = {"Id": SHOW_ID, "Name": "Show", "Path": "F:\\Media\\Shows\\Show"}
+
+
+@pytest.fixture
+def library(mocker):
+    items = {
+        "Movie": [MOVIE],
+        "Series": [SHOW],
+        "Episode": [_episode(1), _episode(2), _episode(3, width=1280)],
+    }
+
+    def answer(url, params=None, **_):
+        found = items[params["IncludeItemTypes"]]
+        return MagicMock(
+            status_code=200, ok=True, json=lambda: {"Items": found, "TotalRecordCount": len(found)}
+        )
+
+    mocker.patch.object(jellyfin, "retired_discover_item_ids", return_value=set())
+    mocker.patch("medialab_jellyfin.services.jellyfin.requests.get", side_effect=answer)
+    return items
+
+
+def test_a_movie_and_a_show_with_what_the_page_shows(library):
+    movie, show = titles.list_titles()
+    assert (movie.title, movie.year, movie.tmdb_id) == ("Dune", 2021, 438631)
+    assert (movie.size_bytes, movie.resolution, movie.has_poster) == (GB, "4K", True)
+    assert (show.size_bytes, show.resolution, show.episode_count) == (3 * GB, "1080p", 3)
+    assert (show.tmdb_id, show.has_poster) == (None, False)
+    assert show.added_at.day == 3
+
+
+def test_a_file_with_two_episodes_is_counted_once(library):
+    library["Episode"] = [_episode(1, path="same.mkv", end=2), _episode(2, path="same.mkv")]
+    assert titles.list_titles()[1].size_bytes == GB
+
+
+def test_an_episode_without_a_file_is_not_listed(library):
+    library["Episode"].append(_episode(4, Path=None))
+    assert titles.list_titles()[1].episode_count == 3
+
+
+def test_leftover_discover_titles_are_not_listed(library, mocker):
+    mocker.patch.object(jellyfin, "retired_discover_item_ids", return_value={MOVIE_ID})
+    assert [t.title for t in titles.list_titles()] == ["Show"]
+
+
+def test_files_of_a_show_carry_season_and_episode(library):
+    files = titles.title_files(SHOW_ID).files
+    assert [(f.season, f.episode) for f in files] == [(1, 1), (1, 2), (1, 3)]
+
+
+def test_every_version_of_a_movie_is_a_file(library):
+    library["Movie"] = [
+        {**MOVIE, "MediaSources": [{"Path": "a.mkv", "Size": 1}, {"Path": "b.mkv", "Size": 2}]}
+    ]
+    assert [f.path for f in titles.title_files(MOVIE_ID).files] == ["a.mkv", "b.mkv"]
+
+
+def test_an_unknown_title_is_not_found(library):
+    with pytest.raises(AppException) as raised:
+        titles.title_files("c" * 32)
+    assert raised.value.status_code == 404
+
+
+def test_routes(client, library, mocker):
+    listed = client.get("/api/v1/library/titles")
+    assert [t["title"] for t in listed.json()["titles"]] == ["Dune", "Show"]
+    assert client.get(f"/api/v1/library/titles/{SHOW_ID}/files").status_code == 200
+    mocker.patch.object(titles, "poster", return_value=(b"img", "image/webp"))
+    image = client.get(f"/api/v1/library/titles/{MOVIE_ID}/poster")
+    assert (image.content, image.headers["content-type"]) == (b"img", "image/webp")
+
+
+def test_an_id_that_is_not_one_is_refused(client):
+    assert client.get("/api/v1/library/titles/..%2FSystem/poster").status_code in (404, 422)
+    assert client.get("/api/v1/library/titles/System/poster").status_code == 422
+
+
+@pytest.mark.parametrize("status, expected", [(404, 404), (500, 503)])
+def test_a_missing_poster_and_a_broken_jellyfin_are_told_apart(mocker, status, expected):
+    mocker.patch(
+        "medialab_jellyfin.services.titles.requests.get",
+        return_value=MagicMock(status_code=status, ok=False),
+    )
+    with pytest.raises(AppException) as raised:
+        titles.poster(MOVIE_ID)
+    assert raised.value.status_code == expected

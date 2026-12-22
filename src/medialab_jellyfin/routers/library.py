@@ -8,6 +8,7 @@ from medialab_contracts import (
     LIBRARY_ITEM_ID_PATTERN,
     LibraryEpisodesResponse,
     LibraryFilesResponse,
+    LibraryListingResponse,
     LibraryTitlesResponse,
     LibraryTmdbIdsResponse,
     MediaType,
@@ -143,6 +144,18 @@ _TITLE_RESPONSES: dict[int | str, dict[str, Any]] = {
 @limiter.limit(RATE_LIMIT_DEFAULT)
 def get_library_titles(request: Request) -> LibraryTitlesResponse:
     return LibraryTitlesResponse(titles=titles.list_titles())
+
+
+@router.get(
+    "/library/files",
+    response_model=LibraryListingResponse,
+    status_code=fastapi_status.HTTP_200_OK,
+    summary="List every movie and show with the video files behind it.",
+    responses={**_ERROR_RESPONSES},
+)
+@limiter.limit(RATE_LIMIT_DEFAULT)
+def get_library_files(request: Request) -> LibraryListingResponse:
+    return LibraryListingResponse(titles=titles.list_files())
 
 
 @router.get(

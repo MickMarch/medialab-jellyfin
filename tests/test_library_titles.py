@@ -136,3 +136,9 @@ def test_a_missing_poster_and_a_broken_jellyfin_are_told_apart(mocker, status, e
     with pytest.raises(AppException) as raised:
         titles.poster(MOVIE_ID)
     assert raised.value.status_code == expected
+
+
+def test_every_title_comes_with_the_files_it_has_on_its_own(library):
+    listed = titles.list_files()
+    assert [f.title.title for f in listed] == ["Dune", "Show"]
+    assert listed == [titles.title_files(MOVIE_ID), titles.title_files(SHOW_ID)]

@@ -1,6 +1,6 @@
 """Library router: scan trigger, path management, item search, TMDB id and episode listing."""
 
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Path, Query, Request, Response
 from fastapi import status as fastapi_status
@@ -124,7 +124,7 @@ def get_library_episodes(request: Request, tmdb_id: int) -> LibraryEpisodesRespo
     return LibraryEpisodesResponse(tmdb_id=tmdb_id, episodes=episodes)
 
 
-_TITLE_RESPONSES = {
+_TITLE_RESPONSES: dict[int | str, dict[str, Any]] = {
     **_ERROR_RESPONSES,
     404: {"model": ErrorResponse, "description": "Jellyfin has no such title or poster."},
 }

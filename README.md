@@ -43,6 +43,9 @@ All paths under `/api/v1`. Every endpoint except `/health` requires
 | `GET` | `/library/episodes` | Query `tmdb_id` (int). Finds the Series item with that TMDB id, then lists its Episode items (`GET /Items?ParentId=<series>` with `ParentIndexNumber,IndexNumber`); items missing either number are skipped. Returns `{tmdb_id, episodes: [{season, episode}]}`, deduplicated and sorted; an unknown series returns an empty list. |
 | `GET` | `/library/titles` | Every movie and show: id, TMDB id (null when unmatched), title, year, host path, size, resolution, date added, episode count. |
 | `GET` | `/library/titles/{item_id}/files` | The video files behind one title, with season and episode for a show. |
+| `GET` | `/library/files` | Every title with its files, in one answer. |
+| `GET` | `/library/titles/{item_id}/play-states` | What every user watched of it, and whether someone is watching it now. |
+| `POST` | `/library/titles/{item_id}/play-states` | Put saved play states back where they are gone; anything newer is kept. |
 | `GET` | `/library/titles/{item_id}/poster` | Its poster image. |
 
 Errors: `{"status": "error", "code": "<ErrorCode>", "detail": "..."}`. Rate

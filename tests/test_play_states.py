@@ -29,6 +29,7 @@ def server(mocker):
     def item(item_id, user_id, **fields):
         return {
             "Id": item_id,
+            "Type": {MOVIE_ID: "Movie", SHOW_ID: "Series"}.get(item_id, "Episode"),
             "Name": item_id,
             "UserData": data.get((user_id, item_id), NOTHING),
             **fields,
@@ -87,6 +88,30 @@ def test_a_movie_has_only_its_own(server):
     result = play_states.restore(MOVIE_ID, [state.model_copy(update={"season": 1, "episode": 1})])
     assert len(result.missing) == 1
     server.writes.assert_not_called()
+
+
+def test_a_favorite_is_kept_from_either_side(server):
+    saved = {**HALFWAY, "IsFavorite": True}
+    server.data[(ANNA, MOVIE_ID)] = saved
+    before = play_states.read(MOVIE_ID).states
+    newer = {**HALFWAY, "LastPlayedDate": "2026-12-21T20:00:00Z", "IsFavorite": False}
+    server.data[(ANNA, MOVIE_ID)] = {**newer, "PlaybackPositionTicks": 5}
+    play_states.restore(MOVIE_ID, before)
+    [state] = play_states.read(MOVIE_ID).states
+    assert (state.position_ticks, state.favorite) == (5, True)
+    server.data[(ANNA, MOVIE_ID)] = {**NOTHING, "IsFavorite": True}
+    play_states.restore(MOVIE_ID, [s.model_copy(update={"favorite": False}) for s in before])
+    [state] = play_states.read(MOVIE_ID).states
+    assert (state.position_ticks, state.favorite) == (31_860_000_000, True)
+
+
+def test_an_episode_that_is_there_twice_is_put_back_on_both(server):
+    server.data[(ANNA, "e1")] = HALFWAY
+    before = play_states.read(SHOW_ID).states
+    server.data.clear()
+    server.titles[SHOW_ID].append(("new-e1", 1))
+    assert play_states.restore(SHOW_ID, before).restored == 1
+    assert {key[1] for key in server.data} == {"e1", "new-e1"}
 
 
 def test_a_lost_position_is_put_back_exactly(server):

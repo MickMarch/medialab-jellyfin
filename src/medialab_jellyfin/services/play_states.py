@@ -13,6 +13,7 @@ from medialab_jellyfin.services import jellyfin
 
 EpisodeCode = tuple[int | None, int | None]
 _TITLE: EpisodeCode = (None, None)
+_SERIES = "Series"
 
 
 def _get(path: str) -> list[dict[str, object]]:
@@ -39,38 +40,39 @@ def _is_playing(item_id: str) -> bool:
     )
 
 
-def _items(item_id: str, user_id: str) -> dict[EpisodeCode, JellyfinItem]:
-    """The title itself and, for a show, its episodes, as this user sees them."""
+def _items(item_id: str, user_id: str) -> list[tuple[EpisodeCode, JellyfinItem]]:
+    """The title itself and, for a show, its episodes, as this user sees them.
+    An episode is there twice while Jellyfin replaces it, or with two copies."""
     of_user = {"userId": user_id, "EnableUserData": "true"}
     title = next(iter(jellyfin.get_items({**of_user, "Ids": item_id}).items), None)
     if title is None:
-        return {}
+        return []
+    if title.type != _SERIES:
+        # Asked for what is below a movie, Jellyfin lists the whole library.
+        return [(_TITLE, title)]
     episodes = jellyfin.get_items(
         {**of_user, "ParentId": item_id, "IncludeItemTypes": "Episode", "Recursive": "true"}
     )
-    found: dict[EpisodeCode, JellyfinItem] = {
-        (item.parent_index_number, item.index_number): item
+    found = [
+        ((item.parent_index_number, item.index_number), item)
         for item in episodes.items
-        # Under a movie Jellyfin lists the episodes of the whole library.
         if item.series_id == item_id
         and item.parent_index_number is not None
         and item.index_number is not None
-    }
-    return {_TITLE: title, **found}
+    ]
+    return [(_TITLE, title), *found]
 
 
-def _states(items: dict[EpisodeCode, JellyfinItem], user_id: str) -> list[PlayState]:
+def _states(items: list[tuple[EpisodeCode, JellyfinItem]], user_id: str) -> list[PlayState]:
     return [
         PlayState(user_id=user_id, season=code[0], episode=code[1], **data.model_dump())
-        for code, item in items.items()
-        if (data := item.user_data) is not None and _holds_something(data, code, items)
+        for code, item in items
+        if (data := item.user_data) is not None and _holds_something(data, item)
     ]
 
 
-def _holds_something(
-    data: JellyfinUserData, code: EpisodeCode, items: dict[EpisodeCode, JellyfinItem]
-) -> bool:
-    if code == _TITLE and len(items) > 1:
+def _holds_something(data: JellyfinUserData, item: JellyfinItem) -> bool:
+    if item.type == _SERIES:
         # Jellyfin works out whether a show was watched from its episodes.
         return data.favorite
     return data != JellyfinUserData()
@@ -95,18 +97,37 @@ def restore(item_id: str, states: list[PlayState]) -> PlayStatesRestoreResult:
     users = set(_user_ids())
     by_user = {s.user_id: _items(item_id, s.user_id) for s in states if s.user_id in users}
     for state in states:
-        item = by_user.get(state.user_id, {}).get((state.season, state.episode))
-        if item is None:
+        code = (state.season, state.episode)
+        items = [item for c, item in by_user.get(state.user_id, []) if c == code]
+        if not items:
             result.missing.append(state)
             continue
         saved = JellyfinUserData.model_validate(state.model_dump(include=_FIELDS))
-        now = item.user_data or JellyfinUserData()
-        if now == saved or _is_newer(now, saved):
+        written = [_put_back(item, state.user_id, saved) for item in items]
+        if any(written):
+            result.restored += 1
+        else:
             result.unchanged += 1
-            continue
-        _write(item.id, state.user_id, saved)
-        result.restored += 1
     return result
+
+
+def _put_back(item: JellyfinItem, user_id: str, saved: JellyfinUserData) -> bool:
+    now = item.user_data or JellyfinUserData()
+    wanted = now if _is_newer(now, saved) else saved
+    # A favorite has no date, so one from either side is kept.
+    wanted = wanted.model_copy(update={"favorite": now.favorite or saved.favorite})
+    if item.type == _SERIES:
+        wanted = now.model_copy(update={"favorite": wanted.favorite})
+    if _comparable(now) == _comparable(wanted):
+        return False
+    _write(item.id, user_id, wanted)
+    return True
+
+
+def _comparable(data: JellyfinUserData) -> JellyfinUserData:
+    """Jellyfin keeps a finer time than it is given back."""
+    at = data.last_played_at
+    return data.model_copy(update={"last_played_at": at.replace(microsecond=0) if at else None})
 
 
 _FIELDS = set(JellyfinUserData.model_fields)

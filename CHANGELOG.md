@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `GET /library/files`: every title with its files (MickMarch/medialab#216).
+- `GET` and `POST /library/titles/{item_id}/play-states`: read every user's play positions, watched marks and favorites for a title, and put back those a rename lost (MickMarch/medialab#216).
+
 ## [2.1.0] - 2026-12-22
 
 ### Added

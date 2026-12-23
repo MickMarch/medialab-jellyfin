@@ -70,6 +70,19 @@ class JellyfinMediaSource(BaseModel):
     media_streams: list[JellyfinMediaStream] | None = Field(alias="MediaStreams", default=None)
 
 
+class JellyfinUserData(BaseModel):
+    """What one user did with an item. Dumped by alias, it is also the body that
+    sets it."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    played: bool = Field(alias="Played", default=False)
+    play_count: int = Field(alias="PlayCount", default=0)
+    position_ticks: int = Field(alias="PlaybackPositionTicks", default=0)
+    last_played_at: datetime | None = Field(alias="LastPlayedDate", default=None)
+    favorite: bool = Field(alias="IsFavorite", default=False)
+
+
 class JellyfinItem(BaseModel):
     """Jellyfin BaseItemDto shape - subset of fields returned by GET /Items."""
 
@@ -89,6 +102,7 @@ class JellyfinItem(BaseModel):
     width: int | None = Field(alias="Width", default=None)
     image_tags: dict[str, str] | None = Field(alias="ImageTags", default=None)
     media_sources: list[JellyfinMediaSource] | None = Field(alias="MediaSources", default=None)
+    user_data: JellyfinUserData | None = Field(alias="UserData", default=None)
 
 
 class JellyfinItemsResult(BaseModel):

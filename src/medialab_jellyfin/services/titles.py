@@ -98,6 +98,21 @@ def _show(item: JellyfinItem, episodes: list[JellyfinItem]) -> LibraryTitle:
     )
 
 
+def list_files() -> list[LibraryFilesResponse]:
+    """Every title with its files, in as few calls as listing the titles takes."""
+    items: dict[str, list[JellyfinItem]] = defaultdict(list)
+    for movie in _items("Movie", _FILE_FIELDS):
+        items[movie.id].append(movie)
+    for episode in _items("Episode", _FILE_FIELDS):
+        items[episode.series_id or ""].append(episode)
+    return [
+        LibraryFilesResponse(
+            title=title, files=[file for item in items[title.item_id] for file in _files(item)]
+        )
+        for title in list_titles()
+    ]
+
+
 def title_files(item_id: str) -> LibraryFilesResponse:
     title = next((t for t in list_titles() if t.item_id == item_id), None)
     if title is None:

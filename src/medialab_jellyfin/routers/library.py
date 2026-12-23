@@ -8,9 +8,13 @@ from medialab_contracts import (
     LIBRARY_ITEM_ID_PATTERN,
     LibraryEpisodesResponse,
     LibraryFilesResponse,
+    LibraryListingResponse,
     LibraryTitlesResponse,
     LibraryTmdbIdsResponse,
     MediaType,
+    PlayStatesResponse,
+    PlayStatesRestoreRequest,
+    PlayStatesRestoreResult,
 )
 
 from medialab_jellyfin.core.constants import TAG_LIBRARY
@@ -22,7 +26,7 @@ from medialab_jellyfin.schemas.library import (
     LibraryItem,
     ScanRequest,
 )
-from medialab_jellyfin.services import jellyfin, titles
+from medialab_jellyfin.services import jellyfin, play_states, titles
 
 router = APIRouter(tags=[TAG_LIBRARY])
 
@@ -143,6 +147,18 @@ def get_library_titles(request: Request) -> LibraryTitlesResponse:
 
 
 @router.get(
+    "/library/files",
+    response_model=LibraryListingResponse,
+    status_code=fastapi_status.HTTP_200_OK,
+    summary="List every movie and show with the video files behind it.",
+    responses={**_ERROR_RESPONSES},
+)
+@limiter.limit(RATE_LIMIT_DEFAULT)
+def get_library_files(request: Request) -> LibraryListingResponse:
+    return LibraryListingResponse(titles=titles.list_files())
+
+
+@router.get(
     "/library/titles/{item_id}/files",
     response_model=LibraryFilesResponse,
     status_code=fastapi_status.HTTP_200_OK,
@@ -165,3 +181,29 @@ def get_library_title_files(request: Request, item_id: ItemId) -> LibraryFilesRe
 def get_library_title_poster(request: Request, item_id: ItemId) -> Response:
     content, media_type = titles.poster(item_id)
     return Response(content=content, media_type=media_type)
+
+
+@router.get(
+    "/library/titles/{item_id}/play-states",
+    response_model=PlayStatesResponse,
+    status_code=fastapi_status.HTTP_200_OK,
+    summary="Every user's position, watched mark and favorite for a title and its episodes.",
+    responses=_TITLE_RESPONSES,
+)
+@limiter.limit(RATE_LIMIT_DEFAULT)
+def get_play_states(request: Request, item_id: ItemId) -> PlayStatesResponse:
+    return play_states.read(item_id)
+
+
+@router.post(
+    "/library/titles/{item_id}/play-states",
+    response_model=PlayStatesRestoreResult,
+    status_code=fastapi_status.HTTP_200_OK,
+    summary="Put back saved play states that the title no longer has.",
+    responses=_TITLE_RESPONSES,
+)
+@limiter.limit(RATE_LIMIT_DEFAULT)
+def restore_play_states(
+    request: Request, item_id: ItemId, body: PlayStatesRestoreRequest
+) -> PlayStatesRestoreResult:
+    return play_states.restore(item_id, body.states)

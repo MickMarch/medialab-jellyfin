@@ -51,7 +51,10 @@ def _items(item_id: str, user_id: str) -> dict[EpisodeCode, JellyfinItem]:
     found: dict[EpisodeCode, JellyfinItem] = {
         (item.parent_index_number, item.index_number): item
         for item in episodes.items
-        if item.parent_index_number is not None and item.index_number is not None
+        # Under a movie Jellyfin lists the episodes of the whole library.
+        if item.series_id == item_id
+        and item.parent_index_number is not None
+        and item.index_number is not None
     }
     return {_TITLE: title, **found}
 

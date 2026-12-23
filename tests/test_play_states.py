@@ -44,9 +44,12 @@ def server(mocker):
             if "Ids" in params:
                 found = [item(i, user) for i in titles if i == params["Ids"]]
             else:
+                # As the real one does: a parent that is not a folder is ignored.
+                of = [params["ParentId"]] if titles[params["ParentId"]] else list(titles)
                 found = [
-                    item(e, user, ParentIndexNumber=1, IndexNumber=n)
-                    for e, n in titles[params["ParentId"]]
+                    item(e, user, ParentIndexNumber=1, IndexNumber=n, SeriesId=title)
+                    for title in of
+                    for e, n in titles[title]
                 ]
             body = {"Items": found, "TotalRecordCount": len(found)}
         return MagicMock(status_code=200, ok=True, json=lambda: body)
@@ -74,6 +77,16 @@ def test_a_show_is_saved_per_episode_and_user(server):
     server.data[(ANNA, SHOW_ID)] = {**NOTHING, "Played": True}
     found = [(s.user_id, s.season, s.episode) for s in play_states.read(SHOW_ID).states]
     assert found == [(ANNA, 1, 1), (BEN, 1, 2)]
+
+
+def test_a_movie_has_only_its_own(server):
+    server.data[(ANNA, MOVIE_ID)] = HALFWAY
+    server.data[(ANNA, "e1")] = HALFWAY
+    [state] = play_states.read(MOVIE_ID).states
+    assert state.episode is None
+    result = play_states.restore(MOVIE_ID, [state.model_copy(update={"season": 1, "episode": 1})])
+    assert len(result.missing) == 1
+    server.writes.assert_not_called()
 
 
 def test_a_lost_position_is_put_back_exactly(server):

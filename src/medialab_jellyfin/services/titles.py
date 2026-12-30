@@ -96,7 +96,8 @@ def _with_details(titles: list[LibraryTitle]) -> list[LibraryTitle]:
         title.model_copy(
             update={
                 **_details(items.get(title.item_id), title),
-                "is_watched": title.item_id in watched,
+                # A show without episodes would count as seen in full.
+                "is_watched": title.item_id in watched and title.episode_count != 0,
             }
         )
         for title in titles

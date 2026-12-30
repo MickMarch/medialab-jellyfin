@@ -52,7 +52,13 @@ def library(mocker):
     }
 
     def answer(url, params=None, **_):
-        found = items[params["IncludeItemTypes"]]
+        asked = params.get("Fields", "").split(",")
+        # As Jellyfin does: these come only when asked for.
+        left_out = {"Genres", "People", "MediaSources", "DateCreated"} - set(asked)
+        found = [
+            {k: v for k, v in item.items() if k not in left_out}
+            for item in items[params["IncludeItemTypes"]]
+        ]
         return MagicMock(
             status_code=200, ok=True, json=lambda: {"Items": found, "TotalRecordCount": len(found)}
         )
@@ -200,6 +206,16 @@ def test_watched_by_one_of_two_people_is_watched(detailed, mocker):
     )
     movie, show = titles.list_titles(details=True)
     assert (movie.is_watched, show.is_watched) == (True, False)
+
+
+@pytest.mark.parametrize(("has_episodes", "is_watched"), [(True, True), (False, False)])
+def test_a_show_is_watched_when_there_was_something_to_watch(
+    detailed, mocker, has_episodes, is_watched
+):
+    if not has_episodes:
+        detailed["Episode"] = []
+    mocker.patch.object(titles, "_watched_by_anyone", return_value={SHOW_ID})
+    assert titles.list_titles(details=True)[1].is_watched is is_watched
 
 
 def test_the_route_passes_details_on(client, detailed):

@@ -14,11 +14,15 @@ from medialab_contracts import (
 
 from medialab_jellyfin.core.errors import AppException, ErrorCode
 from medialab_jellyfin.schemas.library import JellyfinItem, JellyfinMediaSource
-from medialab_jellyfin.services import jellyfin
+from medialab_jellyfin.services import jellyfin, play_states
 
 POSTER_WIDTH = 185
 _IMAGE_PRIMARY = "Primary"
 _TITLE_FIELDS = "ProviderIds,Path,DateCreated,MediaSources,Width"
+_DETAIL_FIELDS = "Path,Genres,People"
+_SHOWN_PEOPLE = frozenset({"Actor", "Director", "Creator"})
+_STATUS_ENDED = {"Continuing": False, "Ended": True}
+_TICKS_PER_MINUTE = 600_000_000
 _FILE_FIELDS = "Path,MediaSources,Width,ParentIndexNumber,IndexNumber"
 
 # By width: a wide film is cropped in height, never in width.
@@ -66,7 +70,8 @@ def _title(
     )
 
 
-def list_titles() -> list[LibraryTitle]:
+def list_titles(*, details: bool = False) -> list[LibraryTitle]:
+    """``details`` costs a few calls more and makes the answer several times larger."""
     retired = {
         i for media_type in MediaType for i in jellyfin.retired_discover_item_ids(media_type)
     }
@@ -81,7 +86,56 @@ def list_titles() -> list[LibraryTitle]:
     shows = [
         _show(i, episodes[i.id]) for i in _items("Series", _TITLE_FIELDS) if i.id not in retired
     ]
-    return movies + shows
+    return _with_details(movies + shows) if details else movies + shows
+
+
+def _with_details(titles: list[LibraryTitle]) -> list[LibraryTitle]:
+    items = {i.id: i for kind in ("Movie", "Series") for i in _items(kind, _DETAIL_FIELDS)}
+    watched = _watched_by_anyone()
+    return [
+        title.model_copy(
+            update={
+                **_details(items.get(title.item_id), title),
+                "is_watched": title.item_id in watched,
+            }
+        )
+        for title in titles
+    ]
+
+
+def _details(item: JellyfinItem | None, title: LibraryTitle) -> dict[str, object]:
+    if item is None:
+        return {}
+    is_movie = title.media_type is MediaType.MOVIE
+    people = [p.name for p in item.people or [] if p.type in _SHOWN_PEOPLE]
+    return {
+        "genres": item.genres or [],
+        # Someone who directs and acts is there twice.
+        "people": list(dict.fromkeys(people)),
+        "rating": item.community_rating,
+        # Jellyfin gives a show the length of one episode, if any.
+        "runtime_minutes": round(item.run_time_ticks / _TICKS_PER_MINUTE)
+        if is_movie and item.run_time_ticks
+        else None,
+        "is_ended": None if is_movie else _STATUS_ENDED.get(item.status or ""),
+    }
+
+
+def _watched_by_anyone() -> set[str]:
+    """A show counts once one person saw every episode there is."""
+    return {
+        item.id
+        for user_id in play_states.user_ids()
+        for item in jellyfin.get_items(
+            {
+                "IncludeItemTypes": "Movie,Series",
+                "Recursive": "true",
+                "userId": user_id,
+                "EnableUserData": "true",
+            }
+        ).items
+        if item.user_data is not None and item.user_data.played
+    }
 
 
 def _show(item: JellyfinItem, episodes: list[JellyfinItem]) -> LibraryTitle:

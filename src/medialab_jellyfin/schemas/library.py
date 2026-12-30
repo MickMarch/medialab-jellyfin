@@ -83,6 +83,11 @@ class JellyfinUserData(BaseModel):
     favorite: bool = Field(alias="IsFavorite", default=False)
 
 
+class JellyfinPerson(BaseModel):
+    name: str = Field(alias="Name")
+    type: str | None = Field(alias="Type", default=None)
+
+
 class JellyfinItem(BaseModel):
     """Jellyfin BaseItemDto shape - subset of fields returned by GET /Items."""
 
@@ -103,6 +108,11 @@ class JellyfinItem(BaseModel):
     image_tags: dict[str, str] | None = Field(alias="ImageTags", default=None)
     media_sources: list[JellyfinMediaSource] | None = Field(alias="MediaSources", default=None)
     user_data: JellyfinUserData | None = Field(alias="UserData", default=None)
+    genres: list[str] | None = Field(alias="Genres", default=None)
+    people: list[JellyfinPerson] | None = Field(alias="People", default=None)
+    community_rating: float | None = Field(alias="CommunityRating", default=None)
+    run_time_ticks: int | None = Field(alias="RunTimeTicks", default=None)
+    status: str | None = Field(alias="Status", default=None)
 
 
 class JellyfinItemsResult(BaseModel):

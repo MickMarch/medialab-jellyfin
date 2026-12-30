@@ -53,10 +53,11 @@ applied on `include_router` (system router public so `/health` needs no key).
 src/medialab_jellyfin/
 ├── core/        config, auth, limiter, middleware, logger, errors, constants
 ├── services/    jellyfin (client, reachability, library operations),
+│                accounts (sign-in check, accounts, pictures),
 │                credential_probe (slow Jellyfin key check loop)
 ├── schemas/     library (scan/paths/items request + response, Jellyfin DTOs),
 │                system, errors
-├── routers/     system, library (registered in main.py under /api/v1)
+├── routers/     system, library, accounts (registered in main.py under /api/v1)
 └── main.py      app, middleware, exception handlers, custom OpenAPI
 ```
 

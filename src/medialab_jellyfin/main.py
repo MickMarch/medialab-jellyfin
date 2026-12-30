@@ -19,7 +19,7 @@ from medialab_jellyfin.core.errors import AppException, ErrorCode
 from medialab_jellyfin.core.limiter import limiter
 from medialab_jellyfin.core.logger import app_logger
 from medialab_jellyfin.core.middleware import RequestLoggingMiddleware
-from medialab_jellyfin.routers import library, system
+from medialab_jellyfin.routers import accounts, library, system
 from medialab_jellyfin.services.credential_probe import run_probe_loop
 
 
@@ -51,6 +51,7 @@ app: FastAPI = FastAPI(
     openapi_tags=[
         {"name": "System", "description": "Health and operational status."},
         {"name": "Library", "description": "Library scan triggers and path management."},
+        {"name": "Accounts", "description": "Sign-in check, accounts and their pictures."},
     ],
 )
 app.state.limiter = limiter
@@ -95,14 +96,19 @@ async def app_exception_handler(request: Request, exc: AppException) -> JSONResp
 async def validation_exception_handler(
     request: Request, exc: RequestValidationError
 ) -> JSONResponse:
+    # Without what was sent: that can be a password.
+    detail = "; ".join(
+        f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}" for error in exc.errors()
+    )
     return JSONResponse(
         status_code=422,
-        content={"status": "error", "code": ErrorCode.INVALID_INPUT.value, "detail": str(exc)},
+        content={"status": "error", "code": ErrorCode.INVALID_INPUT.value, "detail": detail},
     )
 
 
 app.include_router(system.router, prefix=API_PREFIX)
 app.include_router(library.router, prefix=API_PREFIX, dependencies=[Depends(verify_api_key)])
+app.include_router(accounts.router, prefix=API_PREFIX, dependencies=[Depends(verify_api_key)])
 
 
 def custom_openapi() -> dict:

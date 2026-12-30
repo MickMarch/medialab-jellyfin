@@ -27,7 +27,7 @@ def _get(path: str) -> list[dict[str, object]]:
     return found
 
 
-def _user_ids() -> list[str]:
+def user_ids() -> list[str]:
     return [str(user["Id"]) for user in _get("/Users")]
 
 
@@ -79,7 +79,7 @@ def _holds_something(data: JellyfinUserData, item: JellyfinItem) -> bool:
 
 
 def read(item_id: str) -> PlayStatesResponse:
-    users = _user_ids()
+    users = user_ids()
     found = {user_id: _items(item_id, user_id) for user_id in users}
     if users and not any(found.values()):
         raise AppException(
@@ -94,7 +94,7 @@ def read(item_id: str) -> PlayStatesResponse:
 def restore(item_id: str, states: list[PlayState]) -> PlayStatesRestoreResult:
     """Put back what is gone. What a user did since then is newer, and stays."""
     result = PlayStatesRestoreResult()
-    users = set(_user_ids())
+    users = set(user_ids())
     by_user = {s.user_id: _items(item_id, s.user_id) for s in states if s.user_id in users}
     for state in states:
         code = (state.season, state.episode)

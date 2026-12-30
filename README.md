@@ -41,7 +41,7 @@ All paths under `/api/v1`. Every endpoint except `/health` requires
 | `GET` | `/library/items` | Query `search_term`, `include_item_types`, `recursive`, `parent_id`, `limit`. Passthrough of a small `GET /Items` subset, reshaped to `{items, total_record_count}`. |
 | `GET` | `/library/tmdb-ids` | Query `media_type` (`movie` or `show`). TMDB ids of every Movie or Series item (`GET /Items` with `ProviderIds`), deduplicated; items without a numeric TMDB id are skipped. Returns `{media_type, tmdb_ids}`. |
 | `GET` | `/library/episodes` | Query `tmdb_id` (int). Finds the Series item with that TMDB id, then lists its Episode items (`GET /Items?ParentId=<series>` with `ParentIndexNumber,IndexNumber`); items missing either number are skipped. Returns `{tmdb_id, episodes: [{season, episode}]}`, deduplicated and sorted; an unknown series returns an empty list. |
-| `GET` | `/library/titles` | Every movie and show: id, TMDB id (null when unmatched), title, year, host path, size, resolution, date added, episode count. |
+| `GET` | `/library/titles` | Every movie and show: id, TMDB id (null when unmatched), title, year, host path, size, resolution, date added, episode count. With `details=true` also genres, people, rating, length, whether a show is over and whether anyone watched it. |
 | `GET` | `/library/titles/{item_id}/files` | The video files behind one title, with season and episode for a show. |
 | `GET` | `/library/files` | Every title with its files, in one answer. |
 | `GET` | `/library/titles/{item_id}/play-states` | What every user watched of it, and whether someone is watching it now. |

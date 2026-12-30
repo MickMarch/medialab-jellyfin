@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `GET /library/titles?details=true` adds genres, people, rating, length, whether a show is over and whether anyone watched it (MickMarch/medialab#256).
+
 ## [2.2.0] - 2026-12-22
 
 ### Added

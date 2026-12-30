@@ -142,8 +142,8 @@ _TITLE_RESPONSES: dict[int | str, dict[str, Any]] = {
     responses={**_ERROR_RESPONSES},
 )
 @limiter.limit(RATE_LIMIT_DEFAULT)
-def get_library_titles(request: Request) -> LibraryTitlesResponse:
-    return LibraryTitlesResponse(titles=titles.list_titles())
+def get_library_titles(request: Request, details: bool = False) -> LibraryTitlesResponse:
+    return LibraryTitlesResponse(titles=titles.list_titles(details=details))
 
 
 @router.get(

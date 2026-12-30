@@ -52,7 +52,13 @@ def library(mocker):
     }
 
     def answer(url, params=None, **_):
-        found = items[params["IncludeItemTypes"]]
+        asked = params.get("Fields", "").split(",")
+        # As Jellyfin does: these come only when asked for.
+        left_out = {"Genres", "People", "MediaSources", "DateCreated"} - set(asked)
+        found = [
+            {k: v for k, v in item.items() if k not in left_out}
+            for item in items[params["IncludeItemTypes"]]
+        ]
         return MagicMock(
             status_code=200, ok=True, json=lambda: {"Items": found, "TotalRecordCount": len(found)}
         )
@@ -142,3 +148,76 @@ def test_every_title_comes_with_the_files_it_has_on_its_own(library):
     listed = titles.list_files()
     assert [f.title.title for f in listed] == ["Dune", "Show"]
     assert listed == [titles.title_files(MOVIE_ID), titles.title_files(SHOW_ID)]
+
+
+@pytest.fixture
+def detailed(library, mocker):
+    """What Jellyfin adds when it is asked for more, and who watched what."""
+    library["Movie"] = [
+        {
+            **MOVIE,
+            "Genres": ["Science Fiction"],
+            "People": [
+                {"Name": "Zendaya", "Type": "Actor"},
+                {"Name": "Denis Villeneuve", "Type": "Director"},
+                {"Name": "Denis Villeneuve", "Type": "Actor"},
+                {"Name": "Hans Zimmer", "Type": "Composer"},
+            ],
+            "CommunityRating": 7.8,
+            "RunTimeTicks": 155 * 600_000_000,
+        }
+    ]
+    library["Series"] = [{**SHOW, "Status": "Ended", "RunTimeTicks": 1}]
+    library["Movie,Series"] = []
+    mocker.patch.object(titles.play_states, "user_ids", return_value=["u1", "u2"])
+    return library
+
+
+def test_details_only_when_asked(detailed):
+    movie = titles.list_titles()[0]
+    assert (movie.genres, movie.people, movie.rating, movie.is_watched) == ([], [], None, None)
+
+
+def test_what_details_add(detailed):
+    movie, show = titles.list_titles(details=True)
+    assert movie.genres == ["Science Fiction"]
+    assert movie.people == ["Zendaya", "Denis Villeneuve"]
+    assert (movie.rating, movie.runtime_minutes, movie.is_ended) == (7.8, 155, None)
+    assert (show.genres, show.people, show.rating) == ([], [], None)
+    assert (show.runtime_minutes, show.is_ended) == (None, True)
+
+
+@pytest.mark.parametrize(("status", "ended"), [("Continuing", False), ("Unreleased", None)])
+def test_a_show_that_is_not_over(detailed, status, ended):
+    detailed["Series"] = [{**SHOW, "Status": status}]
+    assert titles.list_titles(details=True)[1].is_ended is ended
+
+
+def test_watched_by_one_of_two_people_is_watched(detailed, mocker):
+    def of_user(params):
+        played = params["userId"] == "u2"
+        return jellyfin.JellyfinItemsResult.model_validate(
+            {"Items": [{"Id": MOVIE_ID, "Name": "Dune", "UserData": {"Played": played}}]}
+        )
+
+    real = jellyfin.get_items
+    mocker.patch.object(
+        jellyfin, "get_items", side_effect=lambda p: of_user(p) if "userId" in p else real(p)
+    )
+    movie, show = titles.list_titles(details=True)
+    assert (movie.is_watched, show.is_watched) == (True, False)
+
+
+@pytest.mark.parametrize(("has_episodes", "is_watched"), [(True, True), (False, False)])
+def test_a_show_is_watched_when_there_was_something_to_watch(
+    detailed, mocker, has_episodes, is_watched
+):
+    if not has_episodes:
+        detailed["Episode"] = []
+    mocker.patch.object(titles, "_watched_by_anyone", return_value={SHOW_ID})
+    assert titles.list_titles(details=True)[1].is_watched is is_watched
+
+
+def test_the_route_passes_details_on(client, detailed):
+    listed = client.get("/api/v1/library/titles", params={"details": "true"}).json()["titles"]
+    assert listed[0]["people"] == ["Zendaya", "Denis Villeneuve"]

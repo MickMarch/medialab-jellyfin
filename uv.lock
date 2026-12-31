@@ -429,8 +429,8 @@ wheels = [
 
 [[package]]
 name = "medialab-contracts"
-version = "2.16.1.dev1+ge3b19b080"
-source = { git = "https://github.com/MickMarch/medialab-contracts?rev=e3b19b080469a006f761d2a980b3f387c0ff846c#e3b19b080469a006f761d2a980b3f387c0ff846c" }
+version = "2.17.0"
+source = { git = "https://github.com/MickMarch/medialab-contracts?tag=v2.17.0#28d6ced68d8a74e8807364e5f87362048c50ae27" }
 dependencies = [
     { name = "pydantic" },
 ]
@@ -461,7 +461,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.136.1" },
-    { name = "medialab-contracts", git = "https://github.com/MickMarch/medialab-contracts?rev=e3b19b080469a006f761d2a980b3f387c0ff846c" },
+    { name = "medialab-contracts", git = "https://github.com/MickMarch/medialab-contracts?tag=v2.17.0" },
     { name = "pillow", specifier = ">=12.0.0" },
     { name = "pydantic-settings", specifier = ">=2.14.2" },
     { name = "requests", specifier = ">=2.34.0" },

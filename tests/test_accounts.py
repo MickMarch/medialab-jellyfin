@@ -211,7 +211,15 @@ def test_a_photo_taken_sideways_is_turned():
 
 
 @pytest.mark.parametrize(
-    "raw", [b"", b"<svg onload=alert(1)>", b"GIF89a" + bytes(40), _photo()[:200], _photo("BMP")]
+    "raw",
+    [
+        b"",
+        b"<svg onload=alert(1)>",
+        b"GIF89a" + bytes(40),
+        _photo()[:200],
+        _photo("BMP"),
+        _photo("TIFF"),
+    ],
 )
 def test_a_file_that_is_no_picture_is_refused(client, jellyfin, raw):
     response = client.put(PICTURE, content=raw)

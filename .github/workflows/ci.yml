@@ -10,3 +10,8 @@ jobs:
   quality:
     # Shared quality gate; step order and tool versions live in the workspace repo.
     uses: MickMarch/medialab/.github/workflows/python-ci.yml@main
+    with:
+      # Pillow: a crash in ImageMath with pixels from a TIFF. The code never uses
+      # ImageMath and opens only JPEG, PNG and WebP. No fixed release exists yet;
+      # remove this once one does.
+      audit-ignore-vulns: CVE-2026-137940

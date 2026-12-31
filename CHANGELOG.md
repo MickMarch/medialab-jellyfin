@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `POST /accounts/check`: whether a Jellyfin name and password are right. The session it opens is closed at once, and it never uses up the tries after which Jellyfin locks an account (MickMarch/medialab#262).
+- `GET /accounts`, and `GET`, `PUT` and `DELETE /accounts/{id}/picture`. A picture is cut square and written anew, without the place a phone notes in it (MickMarch/medialab#262).
+
+### Changed
+
+- An error about a wrong request no longer repeats what was sent.
+
 ## [2.3.0] - 2026-12-30
 
 ### Added

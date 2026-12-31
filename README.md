@@ -47,6 +47,9 @@ All paths under `/api/v1`. Every endpoint except `/health` requires
 | `GET` | `/library/titles/{item_id}/play-states` | What every user watched of it, and whether someone is watching it now. |
 | `POST` | `/library/titles/{item_id}/play-states` | Put saved play states back where they are gone; anything newer is kept. |
 | `GET` | `/library/titles/{item_id}/poster` | Its poster image. |
+| `GET` | `/accounts` | Every Jellyfin account: id, name, whether it is enabled, picture tag. |
+| `POST` | `/accounts/check` | Whether a name and password are right, and whose they are. 401 with one answer for wrong, disabled and nearly locked. Leaves no session. |
+| `GET`, `PUT`, `DELETE` | `/accounts/{account_id}/picture` | The picture of an account. `PUT` takes a JPEG, PNG or WebP up to 10 MB as the body. |
 
 Errors: `{"status": "error", "code": "<ErrorCode>", "detail": "..."}`. Rate
 limit 60/min per IP; `429` carries `Retry-After`. Every response includes an

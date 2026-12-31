@@ -16,6 +16,7 @@ from medialab_jellyfin.services import jellyfin
 
 PICTURE_SIZE = 512
 PICTURE_CONTENT_TYPE = "image/jpeg"
+_SHOWN_TYPES = frozenset({PICTURE_CONTENT_TYPE, "image/png", "image/webp", "image/gif"})
 _PICTURE_FORMATS = ("JPEG", "PNG", "WEBP")
 # A small file can unpack to an enormous picture.
 _PICTURE_MAX_PIXELS = 60_000_000
@@ -193,7 +194,11 @@ def _picture_request(
 def picture(account_id: str) -> tuple[bytes, str]:
     """The picture and its content type."""
     response = _picture_request("GET", account_id)
-    return response.content, response.headers.get("Content-Type", PICTURE_CONTENT_TYPE)
+    content_type = response.headers.get("Content-Type", PICTURE_CONTENT_TYPE).partition(";")[0]
+    if content_type not in _SHOWN_TYPES:
+        # Set in Jellyfin itself. An SVG could run a script on the website.
+        raise _account_not_found("This account has no picture that can be shown.")
+    return response.content, content_type
 
 
 def save_picture(account_id: str, raw: bytes) -> JellyfinAccount:

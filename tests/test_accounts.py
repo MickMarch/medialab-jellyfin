@@ -34,6 +34,7 @@ class FakeJellyfin:
         self.open_sessions = set()
         self.sign_ins = 0
         self.picture = None
+        self.picture_type = "image/jpeg"
         self.sign_out_status = 204
 
     def user(self):
@@ -71,7 +72,7 @@ class FakeJellyfin:
         elif method == "DELETE":
             self.picture = None
         else:
-            return _response(content=self.picture, content_type="image/jpeg")
+            return _response(content=self.picture, content_type=self.picture_type)
         return _response(204, content=b"")
 
 
@@ -190,6 +191,12 @@ def test_a_picture_is_kept_square_and_without_its_place(client, jellyfin, kind):
     assert not saved.getexif() and b"PhoneMaker" not in jellyfin.picture
     shown = client.get(PICTURE)
     assert (shown.content, shown.headers["content-type"]) == (jellyfin.picture, "image/jpeg")
+
+
+@pytest.mark.parametrize("kind", ["image/svg+xml", "text/html; charset=utf-8"])
+def test_a_picture_that_could_run_a_script_is_not_passed_on(client, jellyfin, kind):
+    jellyfin.picture, jellyfin.picture_type = b"<svg/>", kind
+    assert client.get(PICTURE).status_code == 404
 
 
 def test_a_photo_taken_sideways_is_turned():

@@ -42,6 +42,8 @@ _DEFAULT_LOCKOUT = 3
 
 # Jellyfin ends the session before when the same device signs in again.
 _sign_in_lock = threading.Lock()
+# A large photo takes hundreds of megabytes while it is worked on.
+_picture_lock = threading.Lock()
 
 
 class _Policy(BaseModel):
@@ -110,10 +112,17 @@ def list_accounts() -> list[JellyfinAccount]:
 def check(name: str, password: str) -> JellyfinAccount:
     """The account that this name and password open. Nothing of it stays: the
     session Jellyfin opens for the answer is closed at once."""
-    known = next((u for u in _users() if u.name.casefold() == name.casefold()), None)
-    if not password or (known is not None and known.policy.is_nearly_locked):
+    if not password:
         raise _refused()
     with _sign_in_lock:
+        # Counted in here: many tries at once would all see the count before them.
+        known = next((u for u in _users() if u.name.casefold() == name.casefold()), None)
+        if known is not None and known.policy.is_nearly_locked:
+            app_logger.warning(
+                "Sign-in refused: one more wrong password would lock this account. "
+                "Signing in to Jellyfin itself starts the count again."
+            )
+            raise _refused()
         try:
             response = requests.post(
                 f"{jellyfin.base_url()}{_PATH_SIGN_IN}",
@@ -226,7 +235,12 @@ def _account(account_id: str) -> JellyfinAccount:
 
 def square(raw: bytes) -> bytes:
     """The middle of the picture, written anew: whatever else the file held, such
-    as the place a phone notes, is gone."""
+    as the place a phone notes, is gone. One at a time."""
+    with _picture_lock:
+        return _square(raw)
+
+
+def _square(raw: bytes) -> bytes:
     not_a_picture = AppException(
         status_code=fastapi_status.HTTP_422_UNPROCESSABLE_CONTENT,
         code=ErrorCode.NOT_A_PICTURE,
@@ -236,6 +250,8 @@ def square(raw: bytes) -> bytes:
         with Image.open(BytesIO(raw), formats=_PICTURE_FORMATS) as opened:
             if opened.width * opened.height > _PICTURE_MAX_PIXELS:
                 raise not_a_picture
+            # Reads a JPEG at a fraction of its size, never below this one.
+            opened.draft("RGB", (PICTURE_SIZE, PICTURE_SIZE))
             upright = ImageOps.exif_transpose(opened).convert("RGBA")
     except (UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError, SyntaxError):
         raise not_a_picture from None

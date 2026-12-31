@@ -4,14 +4,18 @@ that answers as version 12.3 did in a trial."""
 import base64
 import json
 import logging
+import time
+from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from io import BytesIO
+from unittest import mock
 
 import pytest
 import requests
 from medialab_contracts import PICTURE_MAX_BYTES
 from PIL import Image
 
+from medialab_jellyfin.core.errors import AppException
 from medialab_jellyfin.services import accounts
 
 CHECK = "/api/v1/accounts/check"
@@ -124,6 +128,32 @@ def test_medialab_never_locks_an_account(client, jellyfin, limit, failed, is_ask
     response = _check(client)
     assert response.status_code == (200 if is_asked else 401)
     assert jellyfin.sign_ins == int(is_asked)
+
+
+def test_many_wrong_passwords_at_once_do_not_lock_it_either(jellyfin):
+    jellyfin.policy |= {"LoginAttemptsBeforeLockout": 3, "InvalidLoginAttemptCount": 0}
+    ask = jellyfin.request
+
+    def counted(method, url, **more):
+        answer = ask(method, url, **more)
+        if url.endswith("AuthenticateByName") and answer.status_code == 401:
+            jellyfin.policy["InvalidLoginAttemptCount"] += 1
+        time.sleep(0.01)
+        return answer
+
+    jellyfin_get, jellyfin_post = partial(counted, "GET"), partial(counted, "POST")
+
+    def tries(_):
+        with pytest.raises(AppException):
+            accounts.check("alex", "wrong")
+
+    with (
+        mock.patch.object(requests, "get", jellyfin_get),
+        mock.patch.object(requests, "post", jellyfin_post),
+        ThreadPoolExecutor(5) as pool,
+    ):
+        list(pool.map(tries, range(5)))
+    assert jellyfin.sign_ins == 2
 
 
 def test_a_session_that_stays_open_is_reported_and_harmless(client, jellyfin, caplog):

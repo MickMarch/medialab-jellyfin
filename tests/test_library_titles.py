@@ -3,6 +3,7 @@
 from unittest.mock import MagicMock
 
 import pytest
+import requests
 
 from medialab_jellyfin.core.errors import AppException
 from medialab_jellyfin.services import jellyfin, titles
@@ -221,3 +222,16 @@ def test_a_show_is_watched_when_there_was_something_to_watch(
 def test_the_route_passes_details_on(client, detailed):
     listed = client.get("/api/v1/library/titles", params={"details": "true"}).json()["titles"]
     assert listed[0]["people"] == ["Zendaya", "Denis Villeneuve"]
+
+
+def test_jellyfin_is_asked_once_for_each_kind(detailed, mocker):
+    asked = mocker.spy(titles, "_items")
+    titles.list_titles(details=True)
+    assert sorted(call.args[0] for call in asked.call_args_list) == ["Episode", "Movie", "Series"]
+
+
+@pytest.mark.parametrize("question", ["_watched_by_anyone", "_retired_item_ids"])
+def test_one_question_that_fails_fails_the_listing(detailed, mocker, question):
+    mocker.patch.object(titles, question, side_effect=requests.ConnectionError)
+    with pytest.raises(requests.ConnectionError):
+        titles.list_titles(details=True)

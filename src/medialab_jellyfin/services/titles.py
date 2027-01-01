@@ -1,6 +1,7 @@
 """Every movie and show in the library, the files behind one, and its poster."""
 
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 import requests
@@ -19,7 +20,10 @@ from medialab_jellyfin.services import jellyfin, play_states
 POSTER_WIDTH = 185
 _IMAGE_PRIMARY = "Primary"
 _TITLE_FIELDS = "ProviderIds,Path,DateCreated,MediaSources,Width"
-_DETAIL_FIELDS = "Path,Genres,People"
+_DETAIL_FIELDS = "Genres,People"
+_LISTING_QUESTIONS = 5
+"""What a listing asks Jellyfin at the same time."""
+
 _SHOWN_PEOPLE = frozenset({"Actor", "Director", "Creator"})
 _STATUS_ENDED = {"Continuing": False, "Ended": True}
 _TICKS_PER_MINUTE = 600_000_000
@@ -71,31 +75,41 @@ def _title(
 
 
 def list_titles(*, details: bool = False) -> list[LibraryTitle]:
-    """``details`` costs a few calls more and makes the answer several times larger."""
-    retired = {
-        i for media_type in MediaType for i in jellyfin.retired_discover_item_ids(media_type)
-    }
-    movies = [
-        _title(i, MediaType.MOVIE, size_bytes=_size(i), resolution=_resolution(i.width))
-        for i in _items("Movie", _TITLE_FIELDS)
-        if i.id not in retired
-    ]
+    """``details`` takes longer and makes the answer several times larger. Jellyfin is
+    asked everything at the same time: one answer alone can take a second."""
+    fields = f"{_TITLE_FIELDS},{_DETAIL_FIELDS}" if details else _TITLE_FIELDS
+    with ThreadPoolExecutor(_LISTING_QUESTIONS) as pool:
+        asked_movies = pool.submit(_items, "Movie", fields)
+        asked_shows = pool.submit(_items, "Series", fields)
+        asked_episodes = pool.submit(_items, "Episode", _TITLE_FIELDS)
+        asked_retired = pool.submit(_retired_item_ids)
+        asked_watched = pool.submit(_watched_by_anyone) if details else None
+    retired = asked_retired.result()
+    movies = [i for i in asked_movies.result() if i.id not in retired]
+    shows = [i for i in asked_shows.result() if i.id not in retired]
     episodes: dict[str, list[JellyfinItem]] = defaultdict(list)
-    for episode in _items("Episode", _TITLE_FIELDS):
+    for episode in asked_episodes.result():
         episodes[episode.series_id or ""].append(episode)
-    shows = [
-        _show(i, episodes[i.id]) for i in _items("Series", _TITLE_FIELDS) if i.id not in retired
-    ]
-    return _with_details(movies + shows) if details else movies + shows
+    titles = [
+        _title(i, MediaType.MOVIE, size_bytes=_size(i), resolution=_resolution(i.width))
+        for i in movies
+    ] + [_show(i, episodes[i.id]) for i in shows]
+    if asked_watched is None:
+        return titles
+    return _with_details(titles, {i.id: i for i in movies + shows}, asked_watched.result())
 
 
-def _with_details(titles: list[LibraryTitle]) -> list[LibraryTitle]:
-    items = {i.id: i for kind in ("Movie", "Series") for i in _items(kind, _DETAIL_FIELDS)}
-    watched = _watched_by_anyone()
+def _retired_item_ids() -> set[str]:
+    return {i for media_type in MediaType for i in jellyfin.retired_discover_item_ids(media_type)}
+
+
+def _with_details(
+    titles: list[LibraryTitle], items: dict[str, JellyfinItem], watched: set[str]
+) -> list[LibraryTitle]:
     return [
         title.model_copy(
             update={
-                **_details(items.get(title.item_id), title),
+                **_details(items[title.item_id], title),
                 # A show without episodes would count as seen in full.
                 "is_watched": title.item_id in watched and title.episode_count != 0,
             }
@@ -104,9 +118,7 @@ def _with_details(titles: list[LibraryTitle]) -> list[LibraryTitle]:
     ]
 
 
-def _details(item: JellyfinItem | None, title: LibraryTitle) -> dict[str, object]:
-    if item is None:
-        return {}
+def _details(item: JellyfinItem, title: LibraryTitle) -> dict[str, object]:
     is_movie = title.media_type is MediaType.MOVIE
     people = [p.name for p in item.people or [] if p.type in _SHOWN_PEOPLE]
     return {

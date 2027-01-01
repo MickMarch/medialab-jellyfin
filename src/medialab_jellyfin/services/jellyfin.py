@@ -18,6 +18,8 @@ from medialab_jellyfin.schemas.library import (
 )
 
 JELLYFIN_REQUEST_TIMEOUT_SECONDS = 5
+# Items with files and people take over a second when Jellyfin is not busy.
+JELLYFIN_LISTING_TIMEOUT_SECONDS = 15
 
 _PATH_SYSTEM_INFO = "/System/Info/Public"
 _PATH_SYSTEM_INFO_AUTHENTICATED = "/System/Info"
@@ -214,7 +216,7 @@ def get_items(params: dict[str, str]) -> JellyfinItemsResult:
         f"{base_url()}{_PATH_ITEMS}",
         headers=auth_headers(),
         params=params,
-        timeout=JELLYFIN_REQUEST_TIMEOUT_SECONDS,
+        timeout=JELLYFIN_LISTING_TIMEOUT_SECONDS,
     )
     raise_if_unavailable(response)
     return JellyfinItemsResult.model_validate(response.json())

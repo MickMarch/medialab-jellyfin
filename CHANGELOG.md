@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Listing the library takes about half as long: Jellyfin is asked everything at the same time, and for titles and their details once (MickMarch/medialab#295).
+
 ## [2.4.0] - 2026-12-30
 
 ### Added
